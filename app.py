@@ -21,8 +21,7 @@ def load_db():
     return {
         "users": {},
         "settings": {
-            "paybill": "880100",
-            "account_number": "1004508555",
+            "currency": "Demo Coins",
             "min_deposit": 50,
             "min_play": 20,
             "min_withdraw": 500
@@ -35,8 +34,7 @@ def save_db(db):
 
 DB = load_db()
 settings = DB.setdefault("settings", {})
-settings.setdefault("paybill", "880100")
-settings.setdefault("account_number", "1004508555")
+settings.setdefault("currency", "Demo Coins")
 settings.setdefault("min_deposit", 50)
 settings.setdefault("min_play", 20)
 settings.setdefault("min_withdraw", 500)
@@ -96,6 +94,19 @@ def handle_uncaught_exception(e):
     print(tb, file=sys.stderr)
     return jsonify({"error": "Internal server error", "detail": str(e)}), 500
 
+@app.route("/check-location", methods=["POST"])
+def check_location():
+    data = request.get_json()
+    lat = data.get("latitude")
+    lon = data.get("longitude")
+
+    # TODO: implement lookup_country(lat, lon) using a geo API
+    country_code = "KE"  # hardcoded for now
+
+    allowed_countries = ["KE"]  # Kenya only, adjust as needed
+    return jsonify({"allowed": country_code in allowed_countries})
+
+
 # ---------- AUTH ROUTES ----------
 
 @app.route("/register", methods=["GET", "POST"])
@@ -148,29 +159,38 @@ def index():
     ensure_user_defaults(user)
     return render_template("index.html", username=user["username"])
 
-@app.route("/deposit")
+# GET route: show deposit page
+@app.route("/deposit", methods=["GET"])
+def deposit_page_view():
+    return render_template("deposit.html")
+
+# POST route: process deposit
+@app.route("/deposit", methods=["POST"])
 def deposit_page():
     user = get_user()
     if not user:
         return jsonify({"error": "Unauthorized"}), 401
-    s = DB.get("settings", {})
-    instructions = {
-        "title": "Brilliant Neon Deposit Guide",
-        "currency": "KES",
-        "minimum_deposit": s.get("min_deposit", 50),
-        "paybill": f"PAYBILL {s.get('paybill','880100')}",
-        "account_number": f"ACCOUNT {s.get('account_number','1004508555')}",
-        "instructions": [
-            "Launch your mobile money app in full glory (M-Pesa or your provider).",
-            f"Tap Paybill and enter the glowing Paybill number: {s.get('paybill','880100')}.",
-            f"In Account Number, type this magic code: {s.get('account_number','1004508555')}.",
-            f"Enter your amount (minimum {s.get('min_deposit',50)} KES) and confirm.",
-            "Wait for the confirmation SMS and keep that receipt safe.",
-            "Return here and contact Support to have your REAL balance credited (demo mode)."
-        ],
-        "note": "This is a demo instruction page. Integrate real payment APIs before going live."
-    }
-    return jsonify(instructions)
+
+    data = request.get_json() or request.form
+    amount = int(data.get("amount", 0))
+
+    # ✅ Virtual coin mode: credit demo coins only
+    demo_balance = user.get("demo_balance", 0)
+    demo_balance += amount
+    user["demo_balance"] = demo_balance
+    DB["users"][user["id"]] = user
+    save_db(DB)
+
+    return jsonify({
+        "success": True,
+        "message": f"Credited {amount} demo coins to your account.",
+        "demo_balance": demo_balance,
+        "note": "This app uses virtual coins only. No real-money gambling."
+    })
+@app.route("/instructions")
+def instructions():
+    return jsonify(settings)
+
 
 # ---------- API ----------
 
